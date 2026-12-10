@@ -16,6 +16,8 @@ const Export = z.object({ query: z.string().trim().min(2).max(80), generated_at:
 
 export type SocialPost = { url: string; title: string; publishedAt: string | null; metrics: { platform: Platform; topic: string; score?: number; views?: number; likes?: number; comments?: number; shares?: number } };
 export type SocialRun = { topic: string; observedAt: string; posts: SocialPost[]; skipped: number };
+// Cuts by whole character, so an emoji is never cut in half: half an emoji is not valid text and breaks the page in the browser.
+export const cut = (s: string, n: number) => [...s].slice(0, n).join('');
 const date = (s: string | null | undefined, now: Date) => { const d = new Date(s ?? ''); return isNaN(d.getTime()) || d > now ? null : d.toISOString(); };
 
 // Reads the engine's export. Throws when the envelope is wrong; a single unusable row (other platform, bad or unapproved link) is counted and dropped.
@@ -25,7 +27,7 @@ export function parseSocial(body: unknown, now = new Date()): SocialRun {
     const r = Item.safeParse(raw); let url: string;
     try { if (!r.success) throw 0; url = canonicalUrl(safeUrl(r.data.url, HOSTS).toString()); } catch { skipped++; continue; }
     const g = r.data.engagement ?? {};
-    posts.set(url, { url, title: r.data.title.replace(/\s+/g, ' ').slice(0, 300), publishedAt: date(r.data.published_at, now),
+    posts.set(url, { url, title: cut(r.data.title.replace(/\s+/g, ' '), 300), publishedAt: date(r.data.published_at, now),
       metrics: JSON.parse(JSON.stringify({ platform: r.data.source, topic: e.query, score: r.data.relevance_score, views: g.views, likes: g.likes, comments: g.comments, shares: g.shares })) });   // the round trip drops unknown counts
   }
   return { topic: e.query, observedAt: date(e.generated_at, now) ?? now.toISOString(), posts: [...posts.values()], skipped };
