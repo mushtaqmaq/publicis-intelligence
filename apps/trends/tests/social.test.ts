@@ -65,4 +65,10 @@ describe.skipIf(!base)('storeSocial', () => {
     expect((await readSocial(pool)).map(p => p.platform)).toEqual(['tiktok']);
     expect((await pool.query(`select action from audit_events`)).rows).toEqual([{ action: 'signal.hidden' }]);
   });
+  it('an editor can put a hidden post back, once, with its own audit line', async () => {
+    const [gone] = await readSocial(pool, 'hidden'); expect(gone.platform).toBe('instagram');
+    expect(await hideSocial(pool, gone.id, 'Test Admin', false)).toBe(true); expect(await hideSocial(pool, gone.id, 'Test Admin', false)).toBe(false);
+    expect((await readSocial(pool)).map(p => p.platform)).toEqual(['instagram', 'tiktok']); expect(await readSocial(pool, 'hidden')).toEqual([]);
+    expect((await pool.query(`select action from audit_events order by occurred_at`)).rows.map(r => r.action)).toEqual(['signal.hidden', 'signal.shown']);
+  });
 });

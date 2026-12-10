@@ -17,3 +17,8 @@ export async function hideSocialPost(form: FormData) {
   await hideSocial(db(), String(form.get('id')), a.name);
   revalidatePath('/social');
 }
+export async function showSocialPost(form: FormData) {
+  const a = await access(); if (a.state !== 'ok' || a.role !== 'admin') return;   // same rule as above
+  await hideSocial(db(), String(form.get('id')), a.name, false);
+  revalidatePath('/social');
+}
