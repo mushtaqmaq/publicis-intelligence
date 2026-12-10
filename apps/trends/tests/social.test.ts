@@ -1,0 +1,63 @@
+// Social pulse: reading the runner's export, and storing it against a real throwaway Postgres (skipped unless TRENDS_TEST_PGURL is set).
+// Every post below is invented.
+import { readFileSync, readdirSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Pool } from 'pg';
+import { hideSocial, parseSocial, readSocial, storeSocial } from '../lib/social';
+import { readHeadlines } from '../lib/store';
+
+const now = new Date('2026-12-10T12:00:00Z');
+const post = (o: Record<string, unknown> = {}) => ({ source: 'tiktok', url: 'https://www.tiktok.com/@sample/video/1?utm_source=x', title: '  Sample   caption  ', published_at: '2026-12-01', relevance_score: 0.5, engagement: { views: 1000, likes: 10 }, ...o });
+const body = (results: unknown[], o: Record<string, unknown> = {}) => ({ query: 'Sample topic', generated_at: '2026-12-10T10:00:00Z', results, ...o });
+
+describe('parseSocial', () => {
+  it('keeps the clean link, a tidy caption, the date and the counts that were given', () => {
+    const r = parseSocial(body([post()]), now);
+    expect(r).toMatchObject({ topic: 'Sample topic', observedAt: '2026-12-10T10:00:00.000Z', skipped: 0 });
+    expect(r.posts).toEqual([{ url: 'https://tiktok.com/@sample/video/1', title: 'Sample caption', publishedAt: '2026-12-01T00:00:00.000Z', metrics: { platform: 'tiktok', topic: 'Sample topic', score: 0.5, views: 1000, likes: 10 } }]);
+  });
+  it('drops other platforms, unapproved or unsafe links and rows without a caption, and counts them', () => {
+    const r = parseSocial(body([post({ source: 'hackernews' }), post({ url: 'https://evil.example/@a/video/1' }), post({ url: 'http://tiktok.com/x' }), post({ url: 'javascript:alert(1)' }), post({ title: ' ' }), post({ source: 'youtube', url: 'https://youtu.be/abc' })]), now);
+    expect(r.skipped).toBe(5); expect(r.posts.map(p => p.url)).toEqual(['https://youtu.be/abc']);
+  });
+  it('treats a bad count or a future date as unknown, cuts long captions, and keeps one row per link', () => {
+    const r = parseSocial(body([post({ title: 'x'.repeat(900), published_at: '2031-01-01', engagement: { views: -5, likes: 'many' } }), post({ title: 'second' })], { generated_at: 'nonsense' }), now);
+    expect(r.posts).toHaveLength(1); expect(r.posts[0]).toMatchObject({ title: 'second', publishedAt: '2026-12-01T00:00:00.000Z' }); expect(r.observedAt).toBe(now.toISOString());
+    const odd = parseSocial(body([post({ title: 'x'.repeat(900), published_at: '2031-01-01', engagement: { views: -5, likes: 'many' } })]), now).posts[0];
+    expect(odd.title).toHaveLength(300); expect(odd.publishedAt).toBeNull(); expect(odd.metrics).toEqual({ platform: 'tiktok', topic: 'Sample topic', score: 0.5 });
+  });
+  it('refuses anything that is not an export', () => {
+    for (const bad of [null, {}, body([], { query: '' }), body(Array(201).fill(post())), { query: 'x y', generated_at: 'z', results: 'no' }]) expect(() => parseSocial(bad, now)).toThrow();
+  });
+});
+
+const base = process.env.TRENDS_TEST_PGURL, name = `trends_social_${process.pid}`, ORG = '10000000-0000-0000-0000-000000000001';
+describe.skipIf(!base)('storeSocial', () => {
+  let admin: Pool, pool: Pool;
+  beforeAll(async () => {
+    admin = new Pool({ connectionString: base }); await admin.query(`create database ${name}`);
+    pool = new Pool({ connectionString: base!.replace(/\/[^/]*$/, '/' + name) });
+    await pool.query(readFileSync('supabase/tests/shim.sql', 'utf8'));
+    for (const f of readdirSync('supabase/migrations').sort()) await pool.query(readFileSync('supabase/migrations/' + f, 'utf8'));
+    await pool.query(`insert into organizations(id, name, slug) values ($1, 'Test Org', 'test')`, [ORG]);
+  });
+  afterAll(async () => { await pool?.end(); await admin?.query(`drop database if exists ${name}`); await admin?.end(); });
+  const today = () => new Date();
+
+  it('stores a run once, updates counts on a repeat, and keeps social posts out of the press headlines', async () => {
+    const run = (views: number) => parseSocial(body([post({ engagement: { views } }), post({ source: 'instagram', url: 'https://www.instagram.com/reel/abc/', relevance_score: 0.9 })], { generated_at: today().toISOString() }), new Date(Date.now() + 1000));
+    expect(await storeSocial(pool, ORG, run(1000))).toMatchObject({ seen: 2, added: 2, skipped: 0 });
+    expect(await storeSocial(pool, ORG, run(2500))).toMatchObject({ seen: 2, added: 0 });
+    const posts = await readSocial(pool);
+    expect(posts.map(p => [p.platform, p.views])).toEqual([['instagram', 1000], ['tiktok', 2500]]);   // best match first, newer count kept
+    expect((await pool.query(`select count(*)::int n from sources where kind = 'social'`)).rows[0].n).toBe(1);
+    expect(await readHeadlines(pool, { drafts: true, days: 90 })).toEqual([]);
+  });
+  it('a hidden post stays hidden when it is collected again, and only social posts can be hidden here', async () => {
+    const [first] = await readSocial(pool);
+    expect(await hideSocial(pool, first.id, 'Test Admin')).toBe(true); expect(await hideSocial(pool, 'not-an-id', 'x')).toBe(false);
+    await storeSocial(pool, ORG, parseSocial(body([post({ source: 'instagram', url: 'https://www.instagram.com/reel/abc/' })], { generated_at: today().toISOString() }), new Date(Date.now() + 1000)));
+    expect((await readSocial(pool)).map(p => p.platform)).toEqual(['tiktok']);
+    expect((await pool.query(`select action from audit_events`)).rows).toEqual([{ action: 'signal.hidden' }]);
+  });
+});

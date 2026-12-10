@@ -1,0 +1,56 @@
+name: Trends social pulse
+
+# Collects social posts for the topics in apps/trends/social-topics.txt and sends them to Media > Trends > Social pulse.
+# Manual only: each topic costs about 15 ScrapeCreators credits, so a schedule is the owner's decision. Run from the Actions tab.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: trends-social
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The open-source last30days engine, pinned to the commit that was read and trialled. Re-read before moving the pin.
+      - uses: actions/checkout@v4
+        with:
+          repository: mvanhorn/last30days-skill
+          ref: 25debda4f47f1ed9b5e8d65858a7fe7322492413
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install yt-dlp (YouTube search)
+        run: pip install --quiet yt-dlp==2026.12.6
+      - name: Collect posts per topic
+        env:
+          SCRAPECREATORS_API_KEY: ${{ secrets.SCRAPECREATORS_API_KEY }}
+          LAST30DAYS_ENGINE: python          # no native binary download
+          LAST30DAYS_LIBRARY_CONTEXT: 'off'
+          LAST30DAYS_ALLOW_ENGINE_PLAN: '1'  # headless run with the built-in planner
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/work"; n=0
+          while IFS= read -r topic || [ -n "$topic" ]; do
+            [ -z "$topic" ] && continue; n=$((n+1))
+            python3 engine/skills/last30days/scripts/last30days.py "$topic" --search tiktok,instagram,youtube --no-browser-cookies \
+              --emit=json --output "$RUNNER_TEMP/out/$n.json" --save-dir "$RUNNER_TEMP/work" > /dev/null \
+              || echo "::warning::No result for topic $n"
+          done < apps/trends/social-topics.txt
+      - name: Send to Trends
+        env:
+          SOCIAL_INGEST_SECRET: ${{ secrets.SOCIAL_INGEST_SECRET }}
+        run: |
+          sent=0
+          for f in "$RUNNER_TEMP"/out/*.json; do
+            [ -e "$f" ] || continue
+            curl -fsS -X POST https://publicis-intelligence.vercel.app/media/trends/api/ingest/social \
+              -H "Authorization: Bearer $SOCIAL_INGEST_SECRET" -H 'content-type: application/json' --data-binary "@$f" && echo && sent=$((sent+1))
+          done
+          [ "$sent" -gt 0 ] || { echo "Nothing was sent."; exit 1; }
