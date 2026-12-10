@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { hideSocial, known, parseSocial, readSocial, storeSocial } from '../lib/social';
+import { cut, hideSocial, known, parseSocial, readSocial, storeSocial } from '../lib/social';
 import { readHeadlines } from '../lib/store';
 
 const now = new Date('2026-12-10T12:00:00Z');
@@ -30,6 +30,11 @@ describe('parseSocial', () => {
     const m = { topic: 't', views: 9, likes: 0, comments: 0 };
     expect(known({ platform: 'youtube', ...m })).toEqual({ platform: 'youtube', topic: 't', views: 9 }); expect(known({ platform: 'youtube', ...m, likes: 3 }).likes).toBe(3);
     expect(known({ platform: 'tiktok', ...m })).toEqual({ platform: 'tiktok', ...m });
+  });
+  it('never cuts an emoji in half', () => {
+    expect(cut('ab🎯cd', 3)).toBe('ab🎯'); expect(cut('ab', 5)).toBe('ab');
+    const t = parseSocial(body([post({ title: 'x'.repeat(299) + '🎯🎯' })]), now).posts[0].title;
+    expect(t).toBe('x'.repeat(299) + '🎯'); expect(t.isWellFormed()).toBe(true);
   });
   it('refuses anything that is not an export', () => {
     for (const bad of [null, {}, body([], { query: '' }), body(Array(201).fill(post())), { query: 'x y', generated_at: 'z', results: 'no' }]) expect(() => parseSocial(bad, now)).toThrow();
