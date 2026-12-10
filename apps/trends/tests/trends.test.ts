@@ -21,6 +21,7 @@ describe('filters', () => {
     expect(applyFilters(all, parseFilters({ department: 'Creative' })).map(x => x.id)).toEqual(['sa']);
   });
   it('treats an unknown date as unknown, not fresh', () => { expect(freshness(undefined)).toEqual({ label: 'Freshness unknown', stale: true }); expect(freshness(new Date(Date.now() - 2 * 36e5).toISOString()).stale).toBe(false); });
+  it('never says "0 h ago"', () => { const now = new Date('2026-12-11T12:00:00Z'); expect(freshness('2026-12-11T11:50:00Z', now).label).toBe('less than an hour ago'); expect(freshness('2026-12-11T10:00:00Z', now).label).toBe('2 h ago'); });
 });
 describe('access', () => {
   const res = (status: number, body: unknown = {}) => ({ status, ok: status < 400, json: async () => body }) as Response;

@@ -9,6 +9,8 @@ export type NormalizedSignal = {
   rightsStatus: 'link_only' | 'licensed' | 'editorial'; rawPointer?: string;
 };
 // skipped: rows that could not be used. offTopic: usable rows dropped because the headline is not about the topic.
+// Cuts by whole character, so an emoji is never cut in half: half an emoji is not valid text and breaks the page in the browser.
+export const cut = (s: string, n: number) => [...s].slice(0, n).join('');
 export type FetchResult = { items: NormalizedSignal[]; nextCursor?: string; quotaUsed?: number; skipped: number; offTopic?: number };
 // GDELT matches words anywhere in an article, so a story that mentions "marketing" once comes back. A topic therefore lists the
 // words a headline must contain; whole words or phrases, any language.
@@ -86,7 +88,7 @@ export function gdelt(opts: { sourceId: string; query: string; categoryHints?: s
       if (seen > newest) newest = seen;
       if (!onTopic(a.data.title, opts.titleTerms)) { offTopic++; continue; }
       // GDELT gives when it saw the article, not when it was published, and where the publisher is, not what the story is about.
-      items.push({ sourceId: opts.sourceId, canonicalUrl: canon, title: a.data.title.trim().slice(0, 300), observedAt: seen, language: a.data.language, publisherCountry: a.data.sourcecountry, aboutCountries: [], categoryHints: opts.categoryHints ?? [], metrics: { domain: a.data.domain ?? null }, rightsStatus: 'link_only', rawPointer: 'gdelt:doc:artlist' });
+      items.push({ sourceId: opts.sourceId, canonicalUrl: canon, title: cut(a.data.title.trim(), 300), observedAt: seen, language: a.data.language, publisherCountry: a.data.sourcecountry, aboutCountries: [], categoryHints: opts.categoryHints ?? [], metrics: { domain: a.data.domain ?? null }, rightsStatus: 'link_only', rawPointer: 'gdelt:doc:artlist' });
     }
     void now; return { items, nextCursor: newest || undefined, quotaUsed: 1, skipped, offTopic };
   };
@@ -107,7 +109,7 @@ export function rss(opts: { sourceId: string; feedUrl: string; allow: string[]; 
       const link = tag(b, 'link') || (/<link\b[^>]*href="([^"]+)"/i.exec(b)?.[1] ?? ''), title = tag(b, 'title'), date = tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated');
       let canon: string; try { canon = canonicalUrl(safeUrl(link).toString()); } catch { skipped++; continue; }
       if (!title) { skipped++; continue; }
-      items.push({ sourceId: opts.sourceId, externalId: tag(b, 'guid') || tag(b, 'id') || undefined, canonicalUrl: canon, title: title.slice(0, 300), publishedAt: date ? iso(new Date(date)) : undefined, observedAt, publisherCountry: opts.publisherCountry, aboutCountries: [], categoryHints: opts.categoryHints ?? [], metrics: {}, rightsStatus: 'link_only', rawPointer: 'rss:' + new URL(opts.feedUrl).hostname });
+      items.push({ sourceId: opts.sourceId, externalId: tag(b, 'guid') || tag(b, 'id') || undefined, canonicalUrl: canon, title: cut(title, 300), publishedAt: date ? iso(new Date(date)) : undefined, observedAt, publisherCountry: opts.publisherCountry, aboutCountries: [], categoryHints: opts.categoryHints ?? [], metrics: {}, rightsStatus: 'link_only', rawPointer: 'rss:' + new URL(opts.feedUrl).hostname });
     }
     return { items, nextCursor: r.headers.get('etag') ?? undefined, skipped };
   };
