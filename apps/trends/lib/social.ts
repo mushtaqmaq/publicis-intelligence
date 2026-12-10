@@ -35,7 +35,7 @@ export function parseSocial(body: unknown, now = new Date()): SocialRun {
 // shortcut: a post found under two topics is listed under the one that ran last, split into a post-topic table if topics start to overlap.
 export async function storeSocial(pool: Pool, orgId: string, run: SocialRun): Promise<{ topic: string; seen: number; added: number; skipped: number }> {
   const src = (await pool.query(`insert into sources(organization_id, kind, name, config_public, enabled, refresh_minutes) values ($1, 'social', $2, $3, true, 1440)
-    on conflict (organization_id, name) do update set name = excluded.name returning id`, [orgId, SOURCE, JSON.stringify({ via: 'last30days engine. TikTok and Instagram through ScrapeCreators, YouTube through yt-dlp.' })])).rows[0].id as string;
+    on conflict (organization_id, name) do update set config_public = excluded.config_public returning id`, [orgId, SOURCE, JSON.stringify({ via: 'last30days engine. TikTok and Instagram through ScrapeCreators, YouTube through yt-dlp, or through ScrapeCreators when YouTube refuses it.' })])).rows[0].id as string;
   let added = 0;
   for (const p of run.posts) added += (await pool.query(
     `insert into signals(organization_id, source_id, canonical_url, title, published_at, observed_at, category_hints, metrics, source_metadata, rights_status, editorial_state)
@@ -48,12 +48,14 @@ export async function storeSocial(pool: Pool, orgId: string, run: SocialRun): Pr
   return { topic: run.topic, seen: run.posts.length, added, skipped: run.skipped };
 }
 
+// The engine writes 0 when YouTube search gives no like or comment count, so on YouTube a 0 is unknown, not zero.
+export const known = (m: SocialPost['metrics']): SocialPost['metrics'] => m.platform === 'youtube' ? { ...m, likes: m.likes || undefined, comments: m.comments || undefined } : m;
 export type PulsePost = { id: string; title: string; url: string; publishedAt: string | null; observedAt: string } & SocialPost['metrics'];
 // Posts collected in the last 30 days, best match first. Hidden posts are never returned.
 export async function readSocial(pool: Pool): Promise<PulsePost[]> {
   const rows = (await pool.query(`select g.id, g.title, g.canonical_url, g.published_at, g.observed_at, g.metrics from signals g join sources s on s.id = g.source_id
     where s.kind = 'social' and g.editorial_state = 'approved' and g.observed_at > now() - interval '30 days' order by (g.metrics->>'score')::numeric desc nulls last, g.id limit 400`)).rows;
-  return rows.map(r => ({ ...r.metrics, id: r.id, title: r.title, url: r.canonical_url, publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null, observedAt: new Date(r.observed_at).toISOString() }));
+  return rows.map(r => ({ ...known(r.metrics), id: r.id, title: r.title, url: r.canonical_url, publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null, observedAt: new Date(r.observed_at).toISOString() }));
 }
 // An editor takes a post off the page, with an audit line. Only social posts can be hidden this way.
 export async function hideSocial(pool: Pool, id: string, actor: string): Promise<boolean> {

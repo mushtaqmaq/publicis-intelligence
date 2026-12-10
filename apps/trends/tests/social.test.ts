@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { hideSocial, parseSocial, readSocial, storeSocial } from '../lib/social';
+import { hideSocial, known, parseSocial, readSocial, storeSocial } from '../lib/social';
 import { readHeadlines } from '../lib/store';
 
 const now = new Date('2026-12-10T12:00:00Z');
@@ -25,6 +25,11 @@ describe('parseSocial', () => {
     expect(r.posts).toHaveLength(1); expect(r.posts[0]).toMatchObject({ title: 'second', publishedAt: '2026-12-01T00:00:00.000Z' }); expect(r.observedAt).toBe(now.toISOString());
     const odd = parseSocial(body([post({ title: 'x'.repeat(900), published_at: '2031-01-01', engagement: { views: -5, likes: 'many' } })]), now).posts[0];
     expect(odd.title).toHaveLength(300); expect(odd.publishedAt).toBeNull(); expect(odd.metrics).toEqual({ platform: 'tiktok', topic: 'Sample topic', score: 0.5 });
+  });
+  it('reads a 0 like or comment count on YouTube as unknown, and leaves other platforms alone', () => {
+    const m = { topic: 't', views: 9, likes: 0, comments: 0 };
+    expect(known({ platform: 'youtube', ...m })).toEqual({ platform: 'youtube', topic: 't', views: 9 }); expect(known({ platform: 'youtube', ...m, likes: 3 }).likes).toBe(3);
+    expect(known({ platform: 'tiktok', ...m })).toEqual({ platform: 'tiktok', ...m });
   });
   it('refuses anything that is not an export', () => {
     for (const bad of [null, {}, body([], { query: '' }), body(Array(201).fill(post())), { query: 'x y', generated_at: 'z', results: 'no' }]) expect(() => parseSocial(bad, now)).toThrow();
