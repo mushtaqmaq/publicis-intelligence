@@ -29,6 +29,6 @@ export default async function Sources() {
       <p className="hint">{total} signal{total === 1 ? '' : 's'} stored. A signal is one link with its title and dates; the article itself is not copied. Signals are drafts: they do not appear on the Radar until they are grouped into trends and approved, which is not built yet. {fixturesOn() ? 'This preview also shows labelled sample data on other pages.' : ''}</p></div>
     <div className="card pad" style={{ marginTop: 14 }}><h2 className="tr-h">What each source needs</h2>
       <table className="t"><thead><tr><th>Source</th><th>Built</th><th>Needs</th></tr></thead><tbody>{SOURCES.map(s => <tr key={s.kind}><td>{s.name}</td><td>{s.kind === 'gdelt' || s.kind === 'rss' ? 'Connector built' : s.kind === 'social' ? 'Runner built' : 'Not built'}</td><td>{s.needs}</td></tr>)}</tbody></table>
-      <p className="hint">This service does not read social platforms itself. Social posts come from an outside runner: TikTok and Instagram through ScrapeCreators, a paid provider that reads public pages without a licence from the platforms, and YouTube through public search.</p></div>
+      <p className="hint">This service does not read social platforms itself. Social posts come from an outside runner: TikTok and Instagram through ScrapeCreators, a paid provider that reads public pages without a licence from the platforms, and YouTube through public search, or through ScrapeCreators as well when YouTube refuses that search.</p></div>
   </>);
 }
