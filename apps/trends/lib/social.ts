@@ -51,17 +51,17 @@ export async function storeSocial(pool: Pool, orgId: string, run: SocialRun): Pr
 // The engine writes 0 when YouTube search gives no like or comment count, so on YouTube a 0 is unknown, not zero.
 export const known = (m: SocialPost['metrics']): SocialPost['metrics'] => m.platform === 'youtube' ? { ...m, likes: m.likes || undefined, comments: m.comments || undefined } : m;
 export type PulsePost = { id: string; title: string; url: string; publishedAt: string | null; observedAt: string } & SocialPost['metrics'];
-// Posts collected in the last 30 days, best match first. Hidden posts are never returned.
-export async function readSocial(pool: Pool): Promise<PulsePost[]> {
+// Posts collected in the last 30 days, best match first. Hidden posts are returned only when asked for (the editor's list).
+export async function readSocial(pool: Pool, state: 'approved' | 'hidden' = 'approved'): Promise<PulsePost[]> {
   const rows = (await pool.query(`select g.id, g.title, g.canonical_url, g.published_at, g.observed_at, g.metrics from signals g join sources s on s.id = g.source_id
-    where s.kind = 'social' and g.editorial_state = 'approved' and g.observed_at > now() - interval '30 days' order by (g.metrics->>'score')::numeric desc nulls last, g.id limit 400`)).rows;
+    where s.kind = 'social' and g.editorial_state = $1 and g.observed_at > now() - interval '30 days' order by (g.metrics->>'score')::numeric desc nulls last, g.id limit 400`, [state])).rows;
   return rows.map(r => ({ ...known(r.metrics), id: r.id, title: r.title, url: r.canonical_url, publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null, observedAt: new Date(r.observed_at).toISOString() }));
 }
-// An editor takes a post off the page, with an audit line. Only social posts can be hidden this way.
-export async function hideSocial(pool: Pool, id: string, actor: string): Promise<boolean> {
+// An editor takes a post off the page, or puts a hidden one back, with an audit line. Only social posts can be changed this way.
+export async function hideSocial(pool: Pool, id: string, actor: string, hide = true): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
-  const r = await pool.query(`update signals set editorial_state = 'hidden' where id = $1 and source_id in (select id from sources where kind = 'social') returning organization_id`, [id]);
+  const r = await pool.query(`update signals set editorial_state = $2 where id = $1 and editorial_state = $3 and source_id in (select id from sources where kind = 'social') returning organization_id`, hide ? [id, 'hidden', 'approved'] : [id, 'approved', 'hidden']);
   if (!r.rowCount) return false;
-  await pool.query(`insert into audit_events(organization_id, action, subject_type, subject_id, metadata) values ($1, 'signal.hidden', 'signal', $2, $3)`, [r.rows[0].organization_id, id, JSON.stringify({ by: actor.slice(0, 120), via: 'publicis-intelligence session' })]);
+  await pool.query(`insert into audit_events(organization_id, action, subject_type, subject_id, metadata) values ($1, $4, 'signal', $2, $3)`, [r.rows[0].organization_id, id, JSON.stringify({ by: actor.slice(0, 120), via: 'publicis-intelligence session' }), hide ? 'signal.hidden' : 'signal.shown']);
   return true;
 }
