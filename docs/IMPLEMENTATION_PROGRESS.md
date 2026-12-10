@@ -62,3 +62,14 @@ Branch `feat/media-trends`. Updated 22 November 2026. Not deployed.
 4. P3: add the schedule, after checking the Vercel plan's cron limits, and watch a few days of runs for GDELT refusals.
 5. Owner: name the publisher feeds that are approved for RSS, and the GDELT topics to follow. The seeded query is only a starter.
 6. Owner: sign in on the live site, open the fourth Media tab and confirm it shows Trends and not the sign-in message (this proves the session passes through the rewrite). Then review the 7 draft groups.
+
+## 2026-12-10: Social pulse (built, not live)
+
+- New page `/media/trends/social`: posts about each followed topic from TikTok, Instagram and YouTube, best match first, with the counts on the day they were collected. An admin can hide a post (audit line `signal.hidden`).
+- The posts are collected outside this service by the open-source last30days engine (pinned commit), run from `.github/workflows/trends-social.yml`, manual trigger only. It posts each topic's JSON to `POST /media/trends/api/ingest/social`, which needs the bearer `SOCIAL_INGEST_SECRET`. Topics: `apps/trends/social-topics.txt`.
+- **This reverses the package rule "No unofficial social scraping"**, at the owner's request on 2026-12-10: TikTok and Instagram posts come through ScrapeCreators, a paid provider that reads public pages without a licence from the platforms. The Sources page and the Social pulse page say so. YouTube comes through yt-dlp search, not the official Data API.
+- Kept per post: link, first 300 characters of the caption, date, counts. Social posts are a new source kind `social` (migration `20261210120000_social_source_kind.sql`) and are left out of the Radar headlines and the story groups.
+- Cost measured on 2026-12-10: one topic at normal depth used 15 ScrapeCreators credits; the free allowance was 100.
+- Verified locally: `npx vitest run` 54 passed with the local database (46 without it); `npx tsc --noEmit` clean; `npx next build` succeeds; in the browser, signed in as a local admin, two real trial runs showed on the page, a repeat run added nothing, Hide removed a post and wrote the audit line, the Radar stayed free of social posts; the endpoint answered 401 without the secret and 400 to a body that is not an export.
+- Not verified: the workflow itself (never run on GitHub; yt-dlp is often refused from GitHub's addresses), a viewer account (no Hide button expected), narrow screens, Arabic captions.
+- To go live: apply the migration to the Trends database, set `SOCIAL_INGEST_SECRET` on the Trends Vercel project, add `SOCIAL_INGEST_SECRET` and `SCRAPECREATORS_API_KEY` as GitHub Actions secrets, deploy the Trends service, then run the workflow once.

@@ -37,10 +37,11 @@ export async function getTrend(id: string): Promise<Trend | null> {
   return (await readTrends(db(), { drafts: await isEditor(), id }))[0] ?? null;
 }
 
-// The four connectors the pilot is allowed to use.
+// The sources the pilot uses.
 export const SOURCES = [
   { kind: 'gdelt', name: 'GDELT DOC 2.0', needs: 'No key. News coverage only: attention, not consumer uptake.' },
   { kind: 'rss', name: 'Publisher RSS (allow-listed)', needs: 'A reviewed list of feeds and their terms.' },
   { kind: 'youtube', name: 'YouTube Data API', needs: 'A server-side API key and a quota budget.' },
   { kind: 'manual', name: 'Editorial entries', needs: 'An editor role in the Trends database.' },
+  { kind: 'social', name: 'Social posts (TikTok, Instagram, YouTube)', needs: 'A ScrapeCreators key and credits, and a run of the social runner. The posts are collected outside this service.' },
 ] as const;

@@ -8,10 +8,11 @@ const WINDOW_DAYS = 14;
 // GDELT names the publisher's country in words. Only the region the product filters on is mapped; the rest stay as names.
 const ISO: Record<string, string> = { Qatar: 'QA', 'Saudi Arabia': 'SA', 'United Arab Emirates': 'AE', Kuwait: 'KW', Bahrain: 'BH', Oman: 'OM', Egypt: 'EG', Jordan: 'JO', Lebanon: 'LB', Iraq: 'IQ', Morocco: 'MA', Tunisia: 'TN', Algeria: 'DZ', Libya: 'LY', Yemen: 'YE', Syria: 'SY', Palestine: 'PS' };
 
-// Regroup one organisation's recent signals. A group that shares a signal with an existing trend updates that trend (keeping its
+// Regroup one organisation's recent signals. Social posts (lib/social.ts) are not press coverage and are left out here and in the headline list.
+// A group that shares a signal with an existing trend updates that trend (keeping its
 // editorial state); otherwise it becomes a new draft. Every rebuild writes a snapshot of the inputs behind the score.
 export async function rebuildTrends(pool: Pool, orgId: string, now = new Date()): Promise<{ signals: number; groups: number; created: number; updated: number }> {
-  const rows = (await pool.query(`select id, title, canonical_url as url, observed_at, publisher_country, category_hints, editorial_state from signals where organization_id = $1 and editorial_state <> 'hidden' and observed_at > $2 order by id`, [orgId, new Date(now.getTime() - WINDOW_DAYS * 864e5)])).rows;
+  const rows = (await pool.query(`select id, title, canonical_url as url, observed_at, publisher_country, category_hints, editorial_state from signals where organization_id = $1 and editorial_state <> 'hidden' and observed_at > $2 and source_id not in (select id from sources where kind = 'social') order by id`, [orgId, new Date(now.getTime() - WINDOW_DAYS * 864e5)])).rows;
   const sigs: Sig[] = rows.map(r => ({ id: r.id, title: r.title, url: r.url, observedAt: new Date(r.observed_at).toISOString(), publisherCountry: r.publisher_country, categoryHints: r.category_hints ?? [] }));
   const span = (await pool.query(`select extract(epoch from (max(observed_at) - min(observed_at))) / 86400 as d from signals where organization_id = $1`, [orgId])).rows[0];
   const groups = cluster(sigs, { now, historyDays: Number(span?.d ?? 0) });
@@ -64,7 +65,7 @@ export type Headline = { id: string; title: string; url: string; host: string; t
 // The newest single headlines, for the "Latest" list. Viewers get approved ones; an editor also sees drafts.
 export async function readHeadlines(pool: Pool, opts: { drafts: boolean; days: number; limit?: number }): Promise<Headline[]> {
   const rows = (await pool.query(`select g.id, g.title, g.canonical_url, g.category_hints, g.publisher_country, coalesce(g.published_at, g.observed_at) as at, g.published_at is not null as dated, g.editorial_state, src.name as source
-    from signals g join sources src on src.id = g.source_id where g.editorial_state = any($1::text[]) and coalesce(g.published_at, g.observed_at) > now() - make_interval(days => $2) order by at desc limit $3`, [opts.drafts ? ['approved', 'draft'] : ['approved'], opts.days, opts.limit ?? 300])).rows;
+    from signals g join sources src on src.id = g.source_id where g.editorial_state = any($1::text[]) and src.kind <> 'social' and coalesce(g.published_at, g.observed_at) > now() - make_interval(days => $2) order by at desc limit $3`, [opts.drafts ? ['approved', 'draft'] : ['approved'], opts.days, opts.limit ?? 300])).rows;
   return rows.map(r => ({ id: r.id, title: r.title, url: r.canonical_url, host: (() => { try { return new URL(r.canonical_url).hostname.replace(/^www\./, ''); } catch { return ''; } })(), topic: (r.category_hints ?? [])[0] ?? 'Other', departments: (r.category_hints ?? []).filter((d: string) => DEPTS.includes(d)), countries: r.publisher_country ? [ISO[r.publisher_country] ?? r.publisher_country] : [], at: new Date(r.at).toISOString(), dated: r.dated, source: r.source, state: r.editorial_state }));
 }
 export const organisations = async (pool: Pool) => (await pool.query(`select id from organizations order by created_at`)).rows.map(r => r.id as string);
