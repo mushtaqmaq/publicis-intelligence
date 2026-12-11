@@ -2,6 +2,7 @@
 // Uses the privileged server connection, so every query scopes by organisation and the pages decide what a viewer may see.
 import type { Pool } from 'pg';
 import { cluster, type Sig } from './cluster';
+import { cut } from './connectors';
 import { momentum, SCORE_VERSION, type MomentumInputs, type Trend } from './trends';
 
 const WINDOW_DAYS = 14;
@@ -24,7 +25,7 @@ export async function rebuildTrends(pool: Pool, orgId: string, now = new Date())
     let id: string;
     if (hit) { id = hit.trend_id; updated++; await pool.query(`update trends set last_seen_at = $2, first_seen_at = least(first_seen_at, $3), momentum_score = $4, confidence_score = $5, score_version = $6, status = $7 where id = $1`, [id, g.lastSeen, g.firstSeen, m.value, g.confidence, m.version, status]); }
     else { const state = g.signalIds.every(x => approved.has(x)) ? 'approved' : 'draft';   // a group made only of trusted-source signals needs no second review
-      id = (await pool.query(`insert into trends(organization_id, title, category, status, first_seen_at, last_seen_at, momentum_score, confidence_score, score_version, editorial_state) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [orgId, g.title.slice(0, 300), g.category, status, g.firstSeen, g.lastSeen, m.value, g.confidence, m.version, state])).rows[0].id; created++; }
+      id = (await pool.query(`insert into trends(organization_id, title, category, status, first_seen_at, last_seen_at, momentum_score, confidence_score, score_version, editorial_state) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [orgId, cut(g.title, 300), g.category, status, g.firstSeen, g.lastSeen, m.value, g.confidence, m.version, state])).rows[0].id; created++; }
     await pool.query(`insert into trend_signals(trend_id, signal_id) select $1, unnest($2::uuid[]) on conflict do nothing`, [id, g.signalIds]);
     await pool.query(`insert into trend_snapshots(trend_id, measured_at, momentum_score, confidence_score, score_version, input_metrics) values ($1,$2,$3,$4,$5,$6)`, [id, now, m.value, g.confidence, m.version, JSON.stringify({ inputs: g.inputs, coverage: m.coverage, domains: g.domains.length, countries: g.countries, signals: g.signalIds.length })]);
   }

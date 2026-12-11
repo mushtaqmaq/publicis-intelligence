@@ -52,7 +52,7 @@ export function applyFilters(trends: Trend[], f: Filters, now = new Date()): Tre
 export function freshness(lastSeen: string | undefined, now = new Date()): { label: string; stale: boolean } {
   if (!lastSeen || isNaN(new Date(lastSeen).getTime())) return { label: 'Freshness unknown', stale: true };
   const h = Math.max(0, Math.round((now.getTime() - new Date(lastSeen).getTime()) / 36e5));
-  return { label: h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`, stale: h > 72 };
+  return { label: h < 1 ? 'less than an hour ago' : h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`, stale: h > 72 };
 }
 export const query = (f: Filters, patch: Partial<Filters> = {}): string => {
   const n = { ...f, ...patch }, p = new URLSearchParams();

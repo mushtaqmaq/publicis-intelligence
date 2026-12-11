@@ -4,7 +4,7 @@
 // Captions are other people's words: stored and shown as text, never acted on.
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { canonicalUrl, safeUrl } from './connectors';
+import { canonicalUrl, cut, safeUrl } from './connectors';
 
 const HOSTS = ['tiktok.com', 'instagram.com', 'youtube.com', 'youtu.be'];
 export const PLATFORMS = ['tiktok', 'instagram', 'youtube'] as const;
@@ -16,8 +16,7 @@ const Export = z.object({ query: z.string().trim().min(2).max(80), generated_at:
 
 export type SocialPost = { url: string; title: string; publishedAt: string | null; metrics: { platform: Platform; topic: string; score?: number; views?: number; likes?: number; comments?: number; shares?: number } };
 export type SocialRun = { topic: string; observedAt: string; posts: SocialPost[]; skipped: number };
-// Cuts by whole character, so an emoji is never cut in half: half an emoji is not valid text and breaks the page in the browser.
-export const cut = (s: string, n: number) => [...s].slice(0, n).join('');
+export { cut };
 const date = (s: string | null | undefined, now: Date) => { const d = new Date(s ?? ''); return isNaN(d.getTime()) || d > now ? null : d.toISOString(); };
 
 // Reads the engine's export. Throws when the envelope is wrong; a single unusable row (other platform, bad or unapproved link) is counted and dropped.

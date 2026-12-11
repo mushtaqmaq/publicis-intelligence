@@ -97,6 +97,11 @@ describe('rss', () => {
     const r = await rss({ sourceId: 'r', feedUrl: 'https://feeds.example.com/rss', allow: ['example.com'], fetchImpl: fake(() => res(f)) }).fetchSince({ maxItems: 5 });
     expect(r.items[0].title).toBe('Coke\u2019s holiday ad \u2014 no AI & no fuss');
   });
+  it('never cuts an emoji in half in a long headline', async () => {
+    const f = `<rss><channel><item><title>${'x'.repeat(299)}🎯🎯</title><link>https://news.example.com/e</link></item></channel></rss>`;
+    const r = await rss({ sourceId: 'r', feedUrl: 'https://feeds.example.com/rss', allow: ['example.com'], fetchImpl: fake(() => res(f)) }).fetchSince({ maxItems: 5 });
+    expect(r.items[0].title).toBe('x'.repeat(299) + '🎯'); expect(r.items[0].title.isWellFormed()).toBe(true);
+  });
   it('reads Atom entries', async () => {
     const atom = `<feed><entry><title>Atom story</title><link href="https://news.example.com/atom-1"/><id>tag:1</id><updated>2026-11-20T10:00:00Z</updated></entry></feed>`;
     const r = await rss({ sourceId: 'r', feedUrl: 'https://feeds.example.com/atom', allow: ['example.com'], fetchImpl: fake(() => res(atom)) }).fetchSince({ maxItems: 5 });
