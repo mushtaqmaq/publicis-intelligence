@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { cut, hideSocial, inRegion, known, parseSocial, readSocial, regionOf, storeSocial } from '../lib/social';
+import { creditsLeft, cut, hideSocial, inRegion, known, parseSocial, readSocial, regionOf, storeSocial } from '../lib/social';
 import { readHeadlines } from '../lib/store';
 
 const now = new Date('2026-12-10T12:00:00Z');
@@ -42,6 +42,15 @@ describe('parseSocial', () => {
     expect([inRegion([], 'qatar'), inRegion(QA, 'qatar'), inRegion(GCC, 'qatar')]).toEqual([false, true, false]);
     expect([inRegion(QA, 'gcc'), inRegion(GCC, 'gcc'), inRegion(GCC, 'mena'), inRegion(['FR'], 'mena')]).toEqual([true, true, true, false]);
     expect([regionOf(QA)?.id, regionOf([...GCC].reverse())?.id, regionOf([]), regionOf(['QA', 'SA'])]).toEqual(['qatar', 'gcc', undefined, undefined]);
+  });
+  it('reads the ScrapeCreators balance, sends the key only to ScrapeCreators, and never guesses a number', async () => {
+    const seen: [string, string | null][] = [];
+    const fake = (status: number, b: unknown) => (async (u: string, init?: RequestInit) => { seen.push([u, new Headers(init?.headers).get('x-api-key')]); return new Response(typeof b === 'string' ? b : JSON.stringify(b), { status }); }) as unknown as typeof fetch;
+    expect(await creditsLeft('', fake(200, { creditCount: 5 }))).toBeUndefined(); expect(seen).toEqual([]);
+    expect(await creditsLeft('k', fake(200, { success: true, creditCount: 1250 }))).toBe(1250);
+    expect(seen).toEqual([['https://api.scrapecreators.com/v1/account/credit-balance', 'k']]);
+    for (const [st, b] of [[200, { creditCount: -1 }], [200, { creditCount: '9' }], [200, 'not json'], [401, { creditCount: 9 }]] as const) expect(await creditsLeft('k', fake(st, b))).toBeNull();
+    expect(await creditsLeft('k', (async () => { throw new Error('down'); }) as unknown as typeof fetch)).toBeNull();
   });
   it('refuses anything that is not an export', () => {
     for (const bad of [null, {}, body([], { query: '' }), body(Array(201).fill(post())), { query: 'x y', generated_at: 'z', results: 'no' }]) expect(() => parseSocial(bad, now)).toThrow();
