@@ -67,6 +67,16 @@ export function inRegion(countries: string[], region: Region): boolean {
   return !of || (countries.length > 0 && countries.every(c => of.includes(c)));
 }
 export const regionOf = (countries: string[]) => REGIONS.find(r => r.countries && r.countries.length === countries.length && countries.every(c => r.countries!.includes(c)));
+// ScrapeCreators credits left, so an admin can see when to top up. The key stays on the server; only the number is shown.
+// undefined: no key on this server. null: the balance could not be read just now.
+export async function creditsLeft(key = process.env.SCRAPECREATORS_API_KEY, get: typeof fetch = fetch): Promise<number | null | undefined> {
+  if (!key) return undefined;
+  try {
+    const r = await get('https://api.scrapecreators.com/v1/account/credit-balance', { headers: { 'x-api-key': key }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const n = r.ok ? ((await r.json()) as { creditCount?: unknown }).creditCount : null;
+    return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
+  } catch { return null; }
+}
 // An editor takes a post off the page, or puts a hidden one back, with an audit line. Only social posts can be changed this way.
 export async function hideSocial(pool: Pool, id: string, actor: string, hide = true): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
