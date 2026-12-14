@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { cut, hideSocial, known, parseSocial, readSocial, storeSocial } from '../lib/social';
+import { cut, hideSocial, inRegion, known, parseSocial, readSocial, regionOf, storeSocial } from '../lib/social';
 import { readHeadlines } from '../lib/store';
 
 const now = new Date('2026-12-10T12:00:00Z');
@@ -35,6 +35,13 @@ describe('parseSocial', () => {
     expect(cut('ab🎯cd', 3)).toBe('ab🎯'); expect(cut('ab', 5)).toBe('ab');
     const t = parseSocial(body([post({ title: 'x'.repeat(299) + '🎯🎯' })]), now).posts[0].title;
     expect(t).toBe('x'.repeat(299) + '🎯'); expect(t.isWellFormed()).toBe(true);
+  });
+  it('shows a post under the region its topic was searched for and the larger regions around it, never a smaller one', () => {
+    const QA = ['QA'], GCC = ['QA', 'SA', 'AE', 'KW', 'BH', 'OM'];
+    expect([inRegion([], 'global'), inRegion(QA, 'global')]).toEqual([true, true]);
+    expect([inRegion([], 'qatar'), inRegion(QA, 'qatar'), inRegion(GCC, 'qatar')]).toEqual([false, true, false]);
+    expect([inRegion(QA, 'gcc'), inRegion(GCC, 'gcc'), inRegion(GCC, 'mena'), inRegion(['FR'], 'mena')]).toEqual([true, true, true, false]);
+    expect([regionOf(QA)?.id, regionOf([...GCC].reverse())?.id, regionOf([]), regionOf(['QA', 'SA'])]).toEqual(['qatar', 'gcc', undefined, undefined]);
   });
   it('refuses anything that is not an export', () => {
     for (const bad of [null, {}, body([], { query: '' }), body(Array(201).fill(post())), { query: 'x y', generated_at: 'z', results: 'no' }]) expect(() => parseSocial(bad, now)).toThrow();
@@ -73,7 +80,14 @@ describe.skipIf(!base)('storeSocial', () => {
   it('an editor can put a hidden post back, once, with its own audit line', async () => {
     const [gone] = await readSocial(pool, 'hidden'); expect(gone.platform).toBe('instagram');
     expect(await hideSocial(pool, gone.id, 'Test Admin', false)).toBe(true); expect(await hideSocial(pool, gone.id, 'Test Admin', false)).toBe(false);
-    expect((await readSocial(pool)).map(p => p.platform)).toEqual(['instagram', 'tiktok']); expect(await readSocial(pool, 'hidden')).toEqual([]);
+    expect((await readSocial(pool)).map(p => p.platform).sort()).toEqual(['instagram', 'tiktok']); expect(await readSocial(pool, 'hidden')).toEqual([]);   // same score, so order is not the point here
     expect((await pool.query(`select action from audit_events order by occurred_at`)).rows.map(r => r.action)).toEqual(['signal.hidden', 'signal.shown']);
+  });
+  it('keeps the region a topic was searched for, and the region of the run that came last', async () => {
+    const run = parseSocial(body([post({ url: 'https://www.tiktok.com/@qa/video/9' })], { query: 'TikTok ads Qatar', generated_at: today().toISOString() }), new Date(Date.now() + 1000));
+    await storeSocial(pool, ORG, run, ['QA']);
+    const of = async () => (await readSocial(pool)).find(p => p.url.endsWith('/9'))!.countries;
+    expect(await of()).toEqual(['QA']); expect((await readSocial(pool)).find(p => p.platform === 'instagram')!.countries).toEqual([]);
+    await storeSocial(pool, ORG, run); expect(await of()).toEqual([]);
   });
 });

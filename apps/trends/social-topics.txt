@@ -1,3 +1,4 @@
+# One topic per line. To tie a topic to a region, start the line with qatar, gcc or mena and " | ", for example: qatar | TikTok ads Qatar
 TikTok ads
 Instagram Reels marketing
 influencer marketing
