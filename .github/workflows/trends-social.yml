@@ -1,6 +1,7 @@
 name: Trends social pulse
 
 # Collects social posts for the topics in apps/trends/social-topics.txt and sends them to Media > Trends > Social pulse.
+# A topic line may start with a region (qatar, gcc or mena) and " | ": the posts then show under that region's filter.
 # Manual only: each topic costs about 15 ScrapeCreators credits, so a schedule is the owner's decision. Run from the Actions tab.
 on:
   workflow_dispatch:
@@ -38,7 +39,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/work"; n=0
           while IFS= read -r topic || [ -n "$topic" ]; do
-            [ -z "$topic" ] && continue; n=$((n+1))
+            case "$topic" in ''|'#'*) continue;; esac; n=$((n+1)); region=global
+            case "$topic" in *' | '*) region=${topic%% | *}; topic=${topic#* | };; esac
+            echo "$region" > "$RUNNER_TEMP/out/$n.region"
             python3 engine/skills/last30days/scripts/last30days.py "$topic" --search tiktok,instagram,youtube --no-browser-cookies \
               --emit=json --output "$RUNNER_TEMP/out/$n.json" --save-dir "$RUNNER_TEMP/work" > /dev/null \
               || echo "::warning::No result for topic $n"
@@ -49,8 +52,8 @@ jobs:
         run: |
           sent=0
           for f in "$RUNNER_TEMP"/out/*.json; do
-            [ -e "$f" ] || continue
-            curl -fsS -X POST https://publicis-intelligence.vercel.app/media/trends/api/ingest/social \
+            [ -e "$f" ] || continue; region=$(cat "${f%.json}.region")
+            curl -fsS -X POST "https://publicis-intelligence.vercel.app/media/trends/api/ingest/social?region=$region" \
               -H "Authorization: Bearer $SOCIAL_INGEST_SECRET" -H 'content-type: application/json' --data-binary "@$f" && echo && sent=$((sent+1))
           done
           [ "$sent" -gt 0 ] || { echo "Nothing was sent."; exit 1; }
